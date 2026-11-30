@@ -110,21 +110,29 @@ class SmokeBudget:
         return read_json(self.path, {"attempts": {}, "reserved_cost_usd": 0.0, "known_actual_cost_usd": 0.0})
 
     def reserve(self, attempt: int, request_id: str, projected_cost_usd: float) -> None:
-        if isinstance(projected_cost_usd, bool) or not isinstance(projected_cost_usd, (int, float)) or not math.isfinite(projected_cost_usd) or projected_cost_usd < 0:
-            raise ValueError("projected cost must be finite and non-negative")
+        self.reserve_round(attempt, [(request_id, projected_cost_usd)])
+
+    def reserve_round(self, attempt: int, requests: Iterable[tuple[str, float]]) -> None:
+        """Commit new reservations only if the whole round fits both ceilings."""
         with self._lock:
             state = self._state()
             reservations = state.setdefault("attempts", {}).setdefault(str(attempt), {}).setdefault("reservations", {})
-            if request_id in reservations:
-                return
-            if len(reservations) >= self.maximum_requests_per_attempt:
-                raise RuntimeError("smoke request ceiling reached")
-            total = float(state.get("reserved_cost_usd", 0.0)) + float(projected_cost_usd)
-            if total > self.maximum_cost_usd_across_attempts:
-                raise RuntimeError("shared smoke cost ceiling would be exceeded")
-            reservations[request_id] = float(projected_cost_usd)
-            state["reserved_cost_usd"] = total
-            atomic_json(self.path, state)
+            total = float(state.get("reserved_cost_usd", 0.0))
+            previous_count = len(reservations)
+            for request_id, cost in requests:
+                if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+                    raise ValueError("projected cost must be finite and non-negative")
+                if request_id in reservations:
+                    continue
+                if len(reservations) >= self.maximum_requests_per_attempt:
+                    raise RuntimeError("smoke request ceiling reached")
+                total += cost
+                if total > self.maximum_cost_usd_across_attempts:
+                    raise RuntimeError("shared smoke cost ceiling would be exceeded")
+                reservations[request_id] = cost
+            if len(reservations) != previous_count:
+                state["reserved_cost_usd"] = total
+                atomic_json(self.path, state)
 
     def observe(self, attempt: int, request_id: str, cost_usd: float | None) -> None:
         if cost_usd is not None and (isinstance(cost_usd, bool) or not isinstance(cost_usd, (int, float)) or not math.isfinite(cost_usd) or cost_usd < 0):

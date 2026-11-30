@@ -194,6 +194,13 @@ class BenchmarkRunner:
                 )
             except Exception as exc:
                 preparation_errors[unit.request_id] = exc
+        if budget is not None:
+            requests = [
+                (unit.request_id, _projected_cost(self.config, unit, self.items[unit.item_id]))
+                for unit in missing
+                if unit.request_id not in preparation_errors
+            ]
+            budget.reserve_round(int(attempt), requests)
         gate = asyncio.Event()
         ready = 0
         ready_lock = asyncio.Lock()
@@ -202,8 +209,6 @@ class BenchmarkRunner:
         async def execute(unit: WorkUnit) -> dict[str, Any]:
             nonlocal ready
             item = self.items[unit.item_id]
-            if budget is not None and unit.request_id not in preparation_errors:
-                budget.reserve(int(attempt), unit.request_id, _projected_cost(self.config, unit, item))
             async with ready_lock:
                 ready += 1
                 if ready == len(missing):
