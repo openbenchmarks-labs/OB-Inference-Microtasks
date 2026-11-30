@@ -103,6 +103,32 @@ def test_budget_enforces_request_and_shared_cost_ceilings(tmp_path):
         budget.reserve(2, "c", 0.3)
 
 
+@pytest.mark.parametrize(
+    ("max_requests", "max_cost", "error"),
+    [(10, 0.75, "cost ceiling"), (2, 10.0, "request ceiling")],
+)
+def test_rejected_round_preserves_budget_and_skips_calls(
+    config, dataset, tmp_path, monkeypatch, max_requests, max_cost, error
+):
+    question = build_smoke_schedule(config, dataset, 1)[0]
+    question = replace(question, units=question.units[:2])
+    budget = SmokeBudget(tmp_path / "budget.json", max_requests, max_cost)
+    budget.reserve(1, "previous-request", 0.25)
+    previous_state = budget.path.read_bytes()
+    monkeypatch.setattr(runner_module, "_projected_cost", lambda *args: 0.3)
+    calls = []
+
+    class FakeTransport:
+        async def execute_request(self, *, unit, item):
+            calls.append(unit.request_id)
+
+    runner = BenchmarkRunner(tmp_path, config=config, dataset=dataset, transport=FakeTransport())
+    with pytest.raises(RuntimeError, match=error):
+        asyncio.run(asyncio.wait_for(runner.execute_schedule((question,), attempt=1, budget=budget), timeout=2))
+    assert calls == []
+    assert budget.path.read_bytes() == previous_state
+
+
 def test_shared_release_barrier_and_resume_skip(config, dataset, tmp_path):
     rounds = build_smoke_schedule(config, dataset, 1)
     active = 0
