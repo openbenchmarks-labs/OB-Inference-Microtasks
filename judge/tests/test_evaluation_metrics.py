@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 
 import pytest
+import tiktoken.load
 
+from judge import metrics
 from judge.evaluation import (
     CONTRACT_FIELDS,
     EvaluationContractError,
@@ -20,6 +22,11 @@ from judge.metrics import (
     nearest_rank,
     recompute_timing,
 )
+
+
+@pytest.fixture
+def deterministic_token_counter(monkeypatch):
+    monkeypatch.setattr(metrics, "_token_count", len)
 
 
 CONTRACT_GOLD = {
@@ -130,7 +137,7 @@ def _evaluation(record, *, correct=True, classification=None):
     }
 
 
-def test_stream_evidence_recomputes_boundaries_and_output_speed():
+def test_stream_evidence_recomputes_boundaries_and_output_speed(deterministic_token_counter):
     record = _record("p", "meeting-notes-lookup", 1, 125)
     timing = recompute_timing(record)
     assert timing["source"] == "stream_events"
@@ -147,7 +154,23 @@ def test_stream_evidence_recomputes_boundaries_and_output_speed():
         recompute_timing(contradictory)
 
 
-def test_no_reasoning_makes_first_output_equal_first_answer():
+def test_real_encoding_counts_visible_and_reasoning_tokens(monkeypatch):
+    def skip_download(_path):
+        pytest.skip("o200k_base vocabulary is not cached; see the README quick start")
+
+    monkeypatch.setattr(tiktoken.load, "read_file", skip_download)
+    record = _record("p", "meeting-notes-lookup", 1, 125)
+    record["stream_events"] = _events(125, 225, "hello world")
+    record["reconstructed_answer"] = "hello world"
+
+    timing = recompute_timing(record)
+
+    assert timing["pre_answer_reasoning_tokens"] == 1
+    assert timing["visible_answer_token_count"] == 2
+    assert timing["output_tokens_per_second"] == 10
+
+
+def test_no_reasoning_makes_first_output_equal_first_answer(deterministic_token_counter):
     record = _record("p", "meeting-notes-lookup", 1, 125)
     record["stream_events"] = [
         event for event in record["stream_events"] if event["classification"] != "reasoning_delta"
@@ -170,7 +193,7 @@ def test_pre_output_failure_keeps_reasoning_emission_unavailable():
     assert timing["reasoning_emitted_before_answer"] is None
 
 
-def test_nearest_rank_family_metrics_pooled_eligibility_and_coverage_are_deterministic():
+def test_nearest_rank_family_metrics_pooled_eligibility_and_coverage_are_deterministic(deterministic_token_counter):
     assert nearest_rank(list(range(1, 101)), 0.99) == 99
     families = ("meeting-notes-lookup", "ticket-triage", "contract-terms-extraction")
     records = []
@@ -200,7 +223,7 @@ def test_nearest_rank_family_metrics_pooled_eligibility_and_coverage_are_determi
     assert family["usage"]["coverage_rate"] == 1
 
 
-def test_failures_lower_success_and_eligibility_but_not_latency_population():
+def test_failures_lower_success_and_eligibility_but_not_latency_population(deterministic_token_counter):
     families = ("meeting-notes-lookup", "ticket-triage", "contract-terms-extraction")
     records = []
     evaluations = []
@@ -225,7 +248,7 @@ def test_failures_lower_success_and_eligibility_but_not_latency_population():
     assert ticket["ttfa_ms"]["missing_sample_count"] == 1
 
 
-def test_pairwise_differences_and_fastest_wins_report_missing_pair_coverage():
+def test_pairwise_differences_and_fastest_wins_report_missing_pair_coverage(deterministic_token_counter):
     records = [
         _record("a", "meeting-notes-lookup", 1, 100),
         _record("b", "meeting-notes-lookup", 1, 120),
@@ -245,7 +268,7 @@ def test_pairwise_differences_and_fastest_wins_report_missing_pair_coverage():
     assert wins["b"]["credited_wins"] == 0.5
 
 
-def test_paired_analysis_excludes_incompatible_and_incomplete_providers_with_coverage():
+def test_paired_analysis_excludes_incompatible_and_incomplete_providers_with_coverage(deterministic_token_counter):
     records = [
         _record(provider, "meeting-notes-lookup", round_id, ttfa)
         for round_id, values in enumerate(((100, 90, 80), (110, 95, 85)), 1)
@@ -284,7 +307,7 @@ def test_paired_analysis_excludes_incompatible_and_incomplete_providers_with_cov
         assert pair["exclusion_reasons"]
 
 
-def test_paired_analysis_derives_model_mismatch_from_raw_records_without_new_arguments():
+def test_paired_analysis_derives_model_mismatch_from_raw_records_without_new_arguments(deterministic_token_counter):
     eligible = _record("eligible", "meeting-notes-lookup", 1, 100)
     eligible_second = _record("eligible", "ticket-triage", 2, 110)
     mismatched = _record("mismatched", "meeting-notes-lookup", 1, 50)

@@ -42,10 +42,28 @@ See [`data/README.md`](data/README.md) for the directory layout, manifest format
 
 ## Quick start
 
-Run the offline test suite (no API keys required):
+Install the development dependencies, then run the judge unit tests offline
+(no API keys or tokenizer download required):
 
 ```sh
 uv venv && uv pip install -e ".[dev]"
+.venv/bin/pytest judge/tests
+```
+
+Offline replay and the full test suite need the `o200k_base` vocabulary.
+Populate the tokenizer cache once while online:
+
+```sh
+export TIKTOKEN_CACHE_DIR="$HOME/.cache/tiktoken"
+.venv/bin/python -c 'import tiktoken; tiktoken.get_encoding("o200k_base")'
+```
+
+Keep the same `TIKTOKEN_CACHE_DIR` when replaying offline. Verify the cache with
+the real-encoding test below: it passes when the vocabulary is available and
+skips instead of downloading if the cache is missing it.
+
+```sh
+.venv/bin/pytest -rs judge/tests/test_evaluation_metrics.py -k real_encoding
 .venv/bin/pytest
 ```
 
