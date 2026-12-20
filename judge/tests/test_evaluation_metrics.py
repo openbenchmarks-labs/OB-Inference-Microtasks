@@ -64,6 +64,45 @@ def test_exact_json_and_all_three_task_schemas_are_strict():
     assert contract["field_correct"]["renewal_term_months"] is False
 
 
+@pytest.mark.parametrize("field", ["category", "priority"])
+@pytest.mark.parametrize("value", [[], {"nested": ["bug"]}, None, True, 1, 1.5, "unknown"])
+def test_ticket_invalid_enum_values_are_schema_errors(field, value):
+    gold = {"category": "bug", "priority": "p1"}
+    answer = {**gold, field: value}
+    result = evaluate("ticket-triage", json.dumps(answer), gold)
+
+    assert result["classification"] == "invalid_result"
+    assert result["error_type"] == "schema_invalid"
+    assert result["schema_valid"] is False
+    assert result["correct"] is False
+    assert result["parsed_output"] == answer
+
+
+def test_ticket_record_evaluation_continues_after_invalid_answers():
+    item = {"use_case": "ticket-triage", "gold": {"category": "bug", "priority": "p1"}}
+    base = {"provider": "p", "task_family": "ticket-triage", "terminal_outcome": "completed", "http_status": 200}
+    answers = [
+        '{"category":"bug","priority":"p2"}',
+        '{"category":[],"priority":"p1"}',
+        '{"category":[]}',
+        '{"priority":"p1"}',
+        '{"category":',
+        '{"category":"bug","priority":"p1"}',
+    ]
+    results = [
+        evaluate_record(item, {**base, "request_id": str(index), "reconstructed_answer": answer})
+        for index, answer in enumerate(answers)
+    ]
+    assert [(r["classification"], r["error_type"], r["correct"]) for r in results] == [
+        ("incorrect_result", None, False),
+        ("invalid_result", "schema_invalid", False),
+        ("invalid_result", "missing_required_field", False),
+        ("invalid_result", "missing_required_field", False),
+        ("invalid_result", "malformed_json", False),
+        ("valid_result", None, True),
+    ]
+
+
 def test_operational_outcomes_and_record_evaluation_are_mutually_exclusive():
     assert terminal_outcome({"terminal_outcome": "completed", "http_status": 200}) == "2xx"
     assert terminal_outcome({"terminal_outcome": "http_error", "http_status": 429}) == "429"

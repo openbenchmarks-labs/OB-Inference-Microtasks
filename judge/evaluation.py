@@ -241,6 +241,8 @@ def evaluate(
             return _invalid(task_family, request_id, "missing_required_field", parsed)
         if (
             set(parsed) != {"category", "priority"}
+            or not isinstance(parsed["category"], str)
+            or not isinstance(parsed["priority"], str)
             or parsed["category"] not in TICKET_CATEGORIES
             or parsed["priority"] not in TICKET_PRIORITIES
         ):
