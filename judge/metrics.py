@@ -39,15 +39,22 @@ def _number(value: Any, field: str, *, positive: bool = False) -> float:
     return result
 
 
-def nearest_rank(values: Sequence[float], percentile: float) -> float | None:
-    """Return the declared nearest-rank percentile (ceil(p*n), one based)."""
+def nearest_rank(
+    values: Sequence[float],
+    percentile: float,
+) -> float | None:
+    """Compute the nearest-rank percentile using ceil(p * n)."""
 
-    if not values:
-        return None
     if not 0 < percentile <= 1:
         raise ValueError("percentile must be in (0, 1]")
+
+    if len(values) == 0:
+        return None
+
     ordered = sorted(float(value) for value in values)
-    return ordered[max(0, math.ceil(percentile * len(ordered)) - 1)]
+    rank = math.ceil(percentile * len(ordered))
+
+    return ordered[rank - 1]
 
 
 def _metric_quantile(metric: str, label: str) -> float:
