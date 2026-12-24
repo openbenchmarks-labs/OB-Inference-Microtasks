@@ -198,6 +198,28 @@ def test_nearest_rank_family_metrics_pooled_eligibility_and_coverage_are_determi
     assert family["ttfa_ms"]["population_count"] == 1
     assert "ttfr_population_rate" not in family
     assert family["usage"]["coverage_rate"] == 1
+    
+
+
+@pytest.mark.parametrize(
+    "values, percentile, expected",
+    [
+        ([10, 20, 30, 40, 50], 0.50, 30.0),
+        ([10, 20, 30, 40, 50], 0.95, 50.0),
+        ([30, 10, 20], 1.0, 30.0),
+        ([10], 0.99, 10.0),
+        ([], 0.95, None),
+    ],
+)
+def test_nearest_rank(values, percentile, expected):
+    assert nearest_rank(values, percentile) == expected
+
+
+@pytest.mark.parametrize("percentile", [0, -0.5, 1.5, float("nan")])
+@pytest.mark.parametrize("values", [[], [10, 20]])
+def test_invalid_percentile(values, percentile):
+    with pytest.raises(ValueError):
+        nearest_rank(values, percentile)
 
 
 def test_failures_lower_success_and_eligibility_but_not_latency_population():
