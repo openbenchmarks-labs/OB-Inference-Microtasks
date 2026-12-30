@@ -317,3 +317,48 @@ def test_paired_analysis_derives_model_mismatch_from_raw_records_without_new_arg
         in pair["exclusion_reasons"]
         for pair in pairs
     )
+
+
+@pytest.mark.parametrize(
+    ("answer_value", "classification", "field_count"),
+    [
+        (12, "valid_result", 10),
+        (12.0, "invalid_result", 9),
+        (12.5, "invalid_result", 9),
+        (True, "invalid_result", 9),
+        ("12", "invalid_result", 9),
+        (None, "incorrect_result", 9),
+    ],
+)
+def test_contract_field_diagnostics_require_schema_valid_integer_fields(answer_value, classification, field_count):
+    answer = json.dumps(dict(CONTRACT_GOLD, renewal_term_months=answer_value))
+    record = {
+        "request_id": "contract-1",
+        "provider": "p",
+        "task_family": "contract-terms-extraction",
+        "round_id": "1",
+        "terminal_outcome": "completed",
+        "http_status": 200,
+        "reconstructed_answer": answer,
+        "visible_answer_token_count": 20,
+        "timings": {
+            "first_answer_token_ms": 100,
+            "last_answer_token_ms": 200,
+            "e2e_latency_ms": 200,
+        },
+    }
+    evaluation = evaluate_record(
+        {"task_family": record["task_family"], "gold": CONTRACT_GOLD}, record
+    )
+    assert evaluation["classification"] == classification
+    assert evaluation["correct_field_count"] == field_count
+    assert evaluation["field_correct"]["renewal_term_months"] is (field_count == 10)
+    result = compute_metrics(
+        [record],
+        [evaluation],
+        benchmark_slug="test",
+        run_id="run",
+        expected_task_families=[record["task_family"]],
+    )
+    diagnostics = result["task_family_metrics"][0]["contract_field_diagnostics"]
+    assert diagnostics["median_correct_fields_returned"] == field_count

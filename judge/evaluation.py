@@ -258,7 +258,11 @@ def evaluate(
     if not isinstance(parsed, dict):
         return _invalid(task_family, request_id, "schema_invalid", parsed)
     field_correct = {
-        field: field in parsed and _json_equal(parsed[field], gold[field])
+        field: (
+            field in parsed
+            and _contract_value_valid(field, parsed[field])
+            and _json_equal(parsed[field], gold[field])
+        )
         for field in CONTRACT_FIELDS
     }
     missing = [field for field in CONTRACT_FIELDS if field not in parsed]
